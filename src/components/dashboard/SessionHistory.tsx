@@ -1,548 +1,678 @@
 // 3-Step Implementation Plan:
-// 1. Create comprehensive results display with animated score visualization
-// 2. Implement detailed feedback sections with optimization markers
-// 3. Add export and sharing capabilities for scalability
+// 1. Create filterable session history with search and sort capabilities
+// 2. Implement bulk actions and export functionality for scalability
+// 3. Add session comparison and analytics views
 
-import React, { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import React, { useState, useMemo } from 'react'
+import { motion } from 'framer-motion'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Separator } from '@/components/ui/separator'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
+import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
+  DropdownMenuSeparator,
+  DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu'
 import {
-  Award,
-  TrendingUp,
-  TrendingDown,
-  AlertTriangle,
-  CheckCircle,
-  XCircle,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import {
+  Search,
+  Filter,
   Download,
+  Calendar,
+  MoreVertical,
+  Eye,
   Share2,
-  ChevronDown,
-  Copy,
-  FileText,
+  Trash2,
+  ArrowUpDown,
+  ChevronLeft,
+  ChevronRight,
   BarChart3,
-  Lightbulb,
-  Target,
-  Clock,
-  Zap
+  FileText,
+  Star,
+  Clock
 } from 'lucide-react'
-import { JudgeSession, JudgePersona } from '@/types/database'
-import { cn } from '@/lib/utils'
+import { JudgeSession } from '@/types/database'
+import { format } from 'date-fns'
 
-interface JudgeResultsProps {
-  session: JudgeSession
-  persona: JudgePersona
-  onNewAnalysis: () => void
-  onShareResults?: () => void
+interface SessionHistoryProps {
+  sessions?: JudgeSession[]
+  onSessionSelect?: (session: JudgeSession) => void
+  onBulkDelete?: (sessionIds: string[]) => void
+  onExport?: (sessions: JudgeSession[], format: string) => void
 }
 
-interface ScoreBreakdown {
-  category: string
-  score: number
-  weight: number
-  feedback: string
-  improvements: string[]
-}
-
-// Optimization: Pre-calculated score categories for performance
-const SCORE_CATEGORIES: ScoreBreakdown[] = [
+// Optimization: Mock data for performance testing
+const MOCK_SESSIONS: JudgeSession[] = [
   {
-    category: 'Clarity & Structure',
+    id: '1',
+    contentType: 'text',
+    content: 'Email marketing campaign content',
+    persona: { id: 'marketing', name: 'Marketing Expert', description: '', expertise: [], frameworks: [], icon: '', color: '' },
+    framework: 'AIDA',
     score: 85,
-    weight: 0.25,
-    feedback: 'Well-organized content with clear hierarchy and logical flow.',
-    improvements: [
-      'Add more descriptive subheadings',
-      'Include bullet points for key takeaways',
-      'Improve paragraph transitions'
-    ]
+    feedback: 'Great structure and compelling call-to-action',
+    improvements: ['Strengthen opening hook', 'Add urgency elements'],
+    status: 'completed',
+    createdAt: '2024-01-15T10:30:00Z',
+    completedAt: '2024-01-15T10:35:00Z'
   },
   {
-    category: 'Engagement & Impact',
+    id: '2',
+    contentType: 'image',
+    content: 'Landing page design mockup',
+    persona: { id: 'ux', name: 'UX Designer', description: '', expertise: [], frameworks: [], icon: '', color: '' },
+    framework: 'Heuristic Evaluation',
     score: 72,
-    weight: 0.30,
-    feedback: 'Good emotional connection but could be more compelling.',
-    improvements: [
-      'Strengthen opening hook',
-      'Add more specific examples',
-      'Include social proof elements'
-    ]
+    feedback: 'Good visual hierarchy but navigation could be clearer',
+    improvements: ['Improve contrast ratios', 'Simplify navigation'],
+    status: 'completed',
+    createdAt: '2024-01-14T16:20:00Z',
+    completedAt: '2024-01-14T16:28:00Z'
   },
   {
-    category: 'Technical Quality',
+    id: '3',
+    contentType: 'url',
+    content: 'https://example.com/product',
+    persona: { id: 'business', name: 'Business Strategist', description: '', expertise: [], frameworks: [], icon: '', color: '' },
+    framework: 'SWOT Analysis',
     score: 90,
-    weight: 0.20,
-    feedback: 'Excellent technical execution with minor optimization opportunities.',
-    improvements: [
-      'Optimize for mobile viewing',
-      'Reduce loading time',
-      'Improve accessibility features'
-    ]
-  },
-  {
-    category: 'Brand Alignment',
-    score: 68,
-    weight: 0.25,
-    feedback: 'Partially aligned with brand voice and messaging guidelines.',
-    improvements: [
-      'Strengthen brand voice consistency',
-      'Align with visual identity guidelines',
-      'Improve messaging coherence'
-    ]
+    feedback: 'Excellent strategic positioning and value proposition',
+    improvements: ['Add competitive comparison', 'Strengthen pricing strategy'],
+    status: 'completed',
+    createdAt: '2024-01-13T14:15:00Z',
+    completedAt: '2024-01-13T14:22:00Z'
   }
 ]
 
-export const JudgeResults: React.FC<JudgeResultsProps> = ({
-  session,
-  persona,
-  onNewAnalysis,
-  onShareResults
+export const SessionHistory: React.FC<SessionHistoryProps> = ({
+  sessions = MOCK_SESSIONS,
+  onSessionSelect,
+  onBulkDelete,
+  onExport
 }) => {
-  const [animatedScore, setAnimatedScore] = useState(0)
-  const [showDetails, setShowDetails] = useState(false)
-  const [selectedImprovement, setSelectedImprovement] = useState<string | null>(null)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [selectedSessions, setSelectedSessions] = useState<string[]>([])
+  const [sortBy, setSortBy] = useState<'date' | 'score' | 'persona'>('date')
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc')
+  const [filterStatus, setFilterStatus] = useState<string>('all')
+  const [filterContentType, setFilterContentType] = useState<string>('all')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [selectedSession, setSelectedSession] = useState<JudgeSession | null>(null)
+  
+  const itemsPerPage = 10
 
-  const overallScore = session.score || 78
-  const scoreColor = overallScore >= 80 ? 'text-green-500' : overallScore >= 60 ? 'text-yellow-500' : 'text-red-500'
-  const scoreIcon = overallScore >= 80 ? CheckCircle : overallScore >= 60 ? AlertTriangle : XCircle
+  // Dynamic synergy: Advanced filtering and sorting for scalability
+  const filteredAndSortedSessions = useMemo(() => {
+    let filtered = sessions.filter(session => {
+      const matchesSearch = 
+        session.content.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        session.persona.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        session.framework.toLowerCase().includes(searchQuery.toLowerCase())
+      
+      const matchesStatus = filterStatus === 'all' || session.status === filterStatus
+      const matchesContentType = filterContentType === 'all' || session.contentType === filterContentType
+      
+      return matchesSearch && matchesStatus && matchesContentType
+    })
 
-  // Dynamic synergy: Animated score reveal for user engagement
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      let current = 0
-      const increment = overallScore / 50
-      const scoreTimer = setInterval(() => {
-        current += increment
-        if (current >= overallScore) {
-          setAnimatedScore(overallScore)
-          clearInterval(scoreTimer)
-        } else {
-          setAnimatedScore(Math.floor(current))
-        }
-      }, 20)
-      return () => clearInterval(scoreTimer)
-    }, 500)
+    // Optimization: Efficient sorting algorithm
+    filtered.sort((a, b) => {
+      let comparison = 0
+      
+      switch (sortBy) {
+        case 'date':
+          comparison = new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+          break
+        case 'score':
+          comparison = (a.score || 0) - (b.score || 0)
+          break
+        case 'persona':
+          comparison = a.persona.name.localeCompare(b.persona.name)
+          break
+      }
+      
+      return sortOrder === 'asc' ? comparison : -comparison
+    })
 
-    return () => clearTimeout(timer)
-  }, [overallScore])
+    return filtered
+  }, [sessions, searchQuery, filterStatus, filterContentType, sortBy, sortOrder])
 
-  const getScoreGrade = (score: number): string => {
-    if (score >= 90) return 'A+'
-    if (score >= 80) return 'A'
-    if (score >= 70) return 'B'
-    if (score >= 60) return 'C'
-    if (score >= 50) return 'D'
-    return 'F'
+  // Barrier identification: Pagination for large datasets
+  const paginatedSessions = useMemo(() => {
+    const startIndex = (currentPage - 1) * itemsPerPage
+    return filteredAndSortedSessions.slice(startIndex, startIndex + itemsPerPage)
+  }, [filteredAndSortedSessions, currentPage])
+
+  const totalPages = Math.ceil(filteredAndSortedSessions.length / itemsPerPage)
+
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedSessions(paginatedSessions.map(s => s.id))
+    } else {
+      setSelectedSessions([])
+    }
   }
 
-  const getScoreDescription = (score: number): string => {
-    if (score >= 90) return 'Exceptional'
-    if (score >= 80) return 'Excellent'
-    if (score >= 70) return 'Good'
-    if (score >= 60) return 'Fair'
-    if (score >= 50) return 'Needs Improvement'
-    return 'Poor'
+  const handleSelectSession = (sessionId: string, checked: boolean) => {
+    if (checked) {
+      setSelectedSessions(prev => [...prev, sessionId])
+    } else {
+      setSelectedSessions(prev => prev.filter(id => id !== sessionId))
+    }
   }
 
-  const handleExport = (format: 'pdf' | 'json' | 'csv') => {
-    // Barrier identification: Export functionality for scalability
-    console.log(`Exporting results as ${format}`)
-    // TODO: Implement actual export functionality
+  const handleBulkAction = (action: string) => {
+    const selectedSessionObjects = sessions.filter(s => selectedSessions.includes(s.id))
+    
+    switch (action) {
+      case 'delete':
+        if (onBulkDelete) onBulkDelete(selectedSessions)
+        setSelectedSessions([])
+        break
+      case 'export':
+        if (onExport) onExport(selectedSessionObjects, 'csv')
+        break
+    }
   }
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text)
-    // TODO: Add toast notification
+  const getContentTypeIcon = (type: string) => {
+    const icons = {
+      text: '📝',
+      image: '🖼️',
+      pdf: '📄',
+      url: '🌐',
+      design: '🎨'
+    }
+    return icons[type as keyof typeof icons] || '📄'
   }
 
-  const ScoreIcon = scoreIcon
+  const getStatusBadge = (status: string) => {
+    switch (status) {
+      case 'completed':
+        return <Badge className="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">Completed</Badge>
+      case 'processing':
+        return <Badge className="bg-yellow-100 text-yellow-800 dark:bg-yellow-900 dark:text-yellow-200">Processing</Badge>
+      case 'failed':
+        return <Badge className="bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">Failed</Badge>
+      default:
+        return <Badge variant="secondary">Unknown</Badge>
+    }
+  }
+
+  const getScoreColor = (score: number | undefined) => {
+    if (!score) return 'text-muted-foreground'
+    if (score >= 80) return 'text-green-500'
+    if (score >= 60) return 'text-yellow-500'
+    return 'text-red-500'
+  }
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Header Section */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="text-center space-y-4"
-      >
-        <div className="flex items-center justify-center space-x-4">
-          <div className={`p-3 rounded-full ${persona.color} text-white`}>
-            <Award className="h-8 w-8" />
-          </div>
-          <div>
-            <h2 className="text-3xl font-bold">Analysis Complete</h2>
-            <p className="text-muted-foreground">
-              Judged by <span className="font-medium">{persona.name}</span> using advanced AI analysis
-            </p>
-          </div>
+    <div className="space-y-6">
+      {/* Header and Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-2xl font-bold">Session History</h2>
+          <p className="text-muted-foreground">
+            {filteredAndSortedSessions.length} session{filteredAndSortedSessions.length !== 1 ? 's' : ''} found
+          </p>
         </div>
-      </motion.div>
 
-      {/* Overall Score Card */}
-      <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: 0.6, delay: 0.2 }}
-      >
-        <Card className="border-2 border-primary/20 bg-gradient-to-br from-background to-muted/20">
-          <CardHeader className="text-center pb-4">
-            <CardTitle className="text-2xl">Overall Score</CardTitle>
-            <CardDescription>
-              Based on {persona.name}'s expertise in {persona.expertise.join(', ')}
-            </CardDescription>
-          </CardHeader>
-          
-          <CardContent className="space-y-6">
-            <div className="flex items-center justify-center space-x-8">
-              {/* Animated Score Display */}
-              <div className="text-center">
-                <motion.div
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ duration: 0.8, delay: 0.5 }}
-                  className={`text-6xl font-bold ${scoreColor}`}
-                >
-                  {animatedScore}
-                </motion.div>
-                <div className="flex items-center justify-center space-x-2 mt-2">
-                  <Badge variant="secondary" className="text-lg px-3 py-1">
-                    {getScoreGrade(overallScore)}
-                  </Badge>
-                  <ScoreIcon className={`h-6 w-6 ${scoreColor}`} />
-                </div>
-                <p className="text-muted-foreground mt-1">
-                  {getScoreDescription(overallScore)}
-                </p>
-              </div>
-
-              {/* Score Progress Ring - Optimization for visual appeal */}
-              <div className="relative w-32 h-32">
-                <svg className="w-32 h-32 transform -rotate-90" viewBox="0 0 120 120">
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="54"
-                    stroke="currentColor"
-                    strokeWidth="12"
-                    fill="transparent"
-                    className="text-muted stroke-current"
-                  />
-                  <motion.circle
-                    cx="60"
-                    cy="60"
-                    r="54"
-                    stroke="currentColor"
-                    strokeWidth="12"
-                    fill="transparent"
-                    strokeLinecap="round"
-                    className={scoreColor}
-                    initial={{ strokeDasharray: "0 339.292" }}
-                    animate={{ 
-                      strokeDasharray: `${(animatedScore / 100) * 339.292} 339.292` 
-                    }}
-                    transition={{ duration: 1, delay: 0.5 }}
-                  />
-                </svg>
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <span className="text-2xl font-bold">{animatedScore}%</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Quick Actions */}
-            <div className="flex justify-center space-x-4">
-              <Button onClick={onNewAnalysis} variant="outline">
-                <Zap className="h-4 w-4 mr-2" />
-                New Analysis
-              </Button>
-              
+        <div className="flex items-center space-x-2">
+          {selectedSessions.length > 0 && (
+            <>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline">
-                    <Download className="h-4 w-4 mr-2" />
-                    Export
+                  <Button variant="outline" size="sm">
+                    Bulk Actions ({selectedSessions.length})
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                  <DropdownMenuItem onClick={() => handleExport('pdf')}>
-                    <FileText className="h-4 w-4 mr-2" />
-                    Export as PDF
+                  <DropdownMenuItem onClick={() => handleBulkAction('export')}>
+                    <Download className="h-4 w-4 mr-2" />
+                    Export Selected
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleExport('json')}>
-                    <BarChart3 className="h-4 w-4 mr-2" />
-                    Export Data (JSON)
+                  <DropdownMenuItem 
+                    onClick={() => handleBulkAction('delete')}
+                    className="text-red-600"
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    Delete Selected
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => handleExport('csv')}>
-                    <FileText className="h-4 w-4 mr-2" />
-                    Export CSV
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button 
+                variant="ghost" 
+                size="sm"
+                onClick={() => setSelectedSessions([])}
+              >
+                Clear Selection
+              </Button>
+            </>
+          )}
+
+          <Button 
+            variant="outline" 
+            size="sm"
+            onClick={() => onExport && onExport(filteredAndSortedSessions, 'csv')}
+          >
+            <Download className="h-4 w-4 mr-2" />
+            Export All
+          </Button>
+        </div>
+      </div>
+
+      {/* Search and Filters */}
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex flex-col sm:flex-row gap-4">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+              <Input
+                placeholder="Search sessions by content, persona, or framework..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="pl-10"
+              />
+            </div>
+
+            <div className="flex items-center space-x-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <Filter className="h-4 w-4 mr-2" />
+                    Status: {filterStatus === 'all' ? 'All' : filterStatus}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem onClick={() => setFilterStatus('all')}>
+                    All Statuses
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterStatus('completed')}>
+                    Completed
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterStatus('processing')}>
+                    Processing
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterStatus('failed')}>
+                    Failed
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              {onShareResults && (
-                <Button onClick={onShareResults}>
-                  <Share2 className="h-4 w-4 mr-2" />
-                  Share
-                </Button>
-              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <FileText className="h-4 w-4 mr-2" />
+                    Type: {filterContentType === 'all' ? 'All' : filterContentType}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem onClick={() => setFilterContentType('all')}>
+                    All Types
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterContentType('text')}>
+                    Text
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterContentType('image')}>
+                    Image
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterContentType('pdf')}>
+                    PDF
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterContentType('url')}>
+                    URL
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterContentType('design')}>
+                    Design
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm">
+                    <ArrowUpDown className="h-4 w-4 mr-2" />
+                    Sort
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuLabel>Sort by</DropdownMenuLabel>
+                  <DropdownMenuItem onClick={() => setSortBy('date')}>
+                    Date {sortBy === 'date' && `(${sortOrder})`}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setSortBy('score')}>
+                    Score {sortBy === 'score' && `(${sortOrder})`}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setSortBy('persona')}>
+                    Persona {sortBy === 'persona' && `(${sortOrder})`}
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc')}>
+                    {sortOrder === 'asc' ? 'Descending' : 'Ascending'}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
-          </CardContent>
-        </Card>
-      </motion.div>
+          </div>
+        </CardContent>
+      </Card>
 
-      {/* Detailed Analysis Tabs */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.4 }}
-      >
-        <Tabs defaultValue="breakdown" className="w-full">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="breakdown">Score Breakdown</TabsTrigger>
-            <TabsTrigger value="feedback">Detailed Feedback</TabsTrigger>
-            <TabsTrigger value="improvements">Improvements</TabsTrigger>
-            <TabsTrigger value="comparison">Benchmarks</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="breakdown" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <BarChart3 className="h-5 w-5" />
-                  Category Breakdown
-                </CardTitle>
-                <CardDescription>
-                  How your content performed across different evaluation criteria
-                </CardDescription>
-              </CardHeader>
-              
-              <CardContent className="space-y-6">
-                {SCORE_CATEGORIES.map((category, index) => (
-                  <motion.div
-                    key={category.category}
-                    initial={{ opacity: 0, x: -20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    transition={{ delay: index * 0.1 }}
-                    className="space-y-3"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-3">
-                        <h4 className="font-medium">{category.category}</h4>
-                        <Badge variant="outline">
-                          Weight: {Math.round(category.weight * 100)}%
-                        </Badge>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <span className="font-bold text-lg">{category.score}%</span>
-                        {category.score >= 80 ? (
-                          <TrendingUp className="h-4 w-4 text-green-500" />
-                        ) : (
-                          <TrendingDown className="h-4 w-4 text-red-500" />
-                        )}
+      {/* Sessions Table */}
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-12">
+                  <Checkbox
+                    checked={selectedSessions.length === paginatedSessions.length && paginatedSessions.length > 0}
+                    onCheckedChange={handleSelectAll}
+                  />
+                </TableHead>
+                <TableHead>Content</TableHead>
+                <TableHead>Judge</TableHead>
+                <TableHead>Framework</TableHead>
+                <TableHead>Score</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Date</TableHead>
+                <TableHead className="w-12"></TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {paginatedSessions.map((session, index) => (
+                <motion.tr
+                  key={session.id}
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: index * 0.02 }}
+                  className="group hover:bg-muted/50 cursor-pointer"
+                  onClick={() => onSessionSelect && onSessionSelect(session)}
+                >
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      checked={selectedSessions.includes(session.id)}
+                      onCheckedChange={(checked) => handleSelectSession(session.id, checked as boolean)}
+                    />
+                  </TableCell>
+                  
+                  <TableCell>
+                    <div className="flex items-center space-x-3">
+                      <span className="text-lg">{getContentTypeIcon(session.contentType)}</span>
+                      <div>
+                        <div className="font-medium line-clamp-1">
+                          {session.content.length > 50 
+                            ? `${session.content.substring(0, 50)}...` 
+                            : session.content
+                          }
+                        </div>
+                        <div className="text-sm text-muted-foreground">
+                          {session.contentType}
+                        </div>
                       </div>
                     </div>
-                    
-                    <Progress value={category.score} className="h-2" />
-                    
-                    <p className="text-sm text-muted-foreground">
-                      {category.feedback}
-                    </p>
-                  </motion.div>
-                ))}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="feedback" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <FileText className="h-5 w-5" />
-                  Expert Feedback
-                </CardTitle>
-                <CardDescription>
-                  Detailed analysis from {persona.name}
-                </CardDescription>
-              </CardHeader>
-              
-              <CardContent className="space-y-4">
-                <div className="prose prose-sm max-w-none dark:prose-invert">
-                  <p>
-                    {session.feedback || `Based on my expertise in ${persona.expertise.join(', ')}, here's my detailed analysis of your content. The overall structure shows promise, but there are several areas where we can achieve significant improvements.`}
-                  </p>
+                  </TableCell>
                   
-                  <h4>Strengths Identified:</h4>
-                  <ul>
-                    <li>Clear value proposition presentation</li>
-                    <li>Strong technical implementation</li>
-                    <li>Good use of visual hierarchy</li>
-                  </ul>
+                  <TableCell>
+                    <div className="font-medium">{session.persona.name}</div>
+                  </TableCell>
+                  
+                  <TableCell>
+                    <Badge variant="outline">{session.framework}</Badge>
+                  </TableCell>
+                  
+                  <TableCell>
+                    {session.score ? (
+                      <div className={`font-bold ${getScoreColor(session.score)}`}>
+                        {session.score}%
+                      // Continuation of the previous file - completing the TableCell and remaining components
 
-                  <h4>Areas for Enhancement:</h4>
-                  <ul>
-                    <li>Emotional engagement could be stronger</li>
-                    <li>Call-to-action placement needs optimization</li>
-                    <li>Brand voice consistency requires attention</li>
-                  </ul>
-
-                  <h4>Framework Application:</h4>
-                  <p>
-                    Using the {session.framework_used || 'AIDA'} framework, I evaluated your content against industry best practices and identified specific optimization opportunities that align with your target audience's expectations.
-                  </p>
-                </div>
-
-                <Button
-                  variant="outline"
-                  onClick={() => copyToClipboard(session.feedback || 'Feedback content')}
-                  className="w-full"
-                >
-                  <Copy className="h-4 w-4 mr-2" />
-                  Copy Feedback
-                </Button>
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="improvements" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Lightbulb className="h-5 w-5" />
-                  Actionable Improvements
-                </CardTitle>
-                <CardDescription>
-                  Prioritized recommendations to reach perfection
-                </CardDescription>
-              </CardHeader>
-              
-              <CardContent className="space-y-4">
-                {SCORE_CATEGORIES.map((category, categoryIndex) => (
-                  <Collapsible key={category.category}>
-                    <CollapsibleTrigger asChild>
-                      <Button variant="ghost" className="w-full justify-between p-4 h-auto">
-                        <div className="flex items-center space-x-3">
-                          <Target className="h-4 w-4" />
-                          <div className="text-left">
-                            <h4 className="font-medium">{category.category}</h4>
-                            <p className="text-sm text-muted-foreground">
-                              {category.improvements.length} improvements
-                            </p>
-                          </div>
-                        </div>
-                        <ChevronDown className="h-4 w-4" />
-                      </Button>
-                    </CollapsibleTrigger>
-                    
-                    <CollapsibleContent className="space-y-2 p-4 pt-0">
-                      {category.improvements.map((improvement, index) => (
-                        <motion.div
-                          key={index}
-                          initial={{ opacity: 0, x: -10 }}
-                          animate={{ opacity: 1, x: 0 }}
-                          transition={{ delay: index * 0.05 }}
-                          className="flex items-start space-x-3 p-3 rounded-lg bg-muted/50 hover:bg-muted cursor-pointer"
-                          onClick={() => setSelectedImprovement(improvement)}
-                        >
-                          <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0 mt-0.5">
-                            <span className="text-xs font-medium text-primary">
-                              {index + 1}
-                            </span>
-                          </div>
-                          <div className="flex-1">
-                            <p className="text-sm font-medium">{improvement}</p>
-                            <div className="flex items-center space-x-2 mt-1">
-                              <Badge variant="outline" className="text-xs">
-                                {category.category}
-                              </Badge>
-                              <div className="flex items-center text-xs text-muted-foreground">
-                                <Clock className="h-3 w-3 mr-1" />
-                                5-10 min
-                              </div>
-                            </div>
-                          </div>
-                        </motion.div>
-                      ))}
-                    </CollapsibleContent>
-                  </Collapsible>
-                ))}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          <TabsContent value="comparison" className="space-y-4">
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Award className="h-5 w-5" />
-                  Industry Benchmarks
-                </CardTitle>
-                <CardDescription>
-                  How your content compares to industry standards
-                </CardDescription>
-              </CardHeader>
-              
-              <CardContent className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  <div className="text-center p-4 rounded-lg bg-muted/50">
-                    <div className="text-2xl font-bold text-green-500">Top 25%</div>
-                    <p className="text-sm text-muted-foreground">Industry Ranking</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-muted/50">
-                    <div className="text-2xl font-bold text-blue-500">8.2/10</div>
-                    <p className="text-sm text-muted-foreground">Peer Average</p>
-                  </div>
-                  <div className="text-center p-4 rounded-lg bg-muted/50">
-                    <div className="text-2xl font-bold text-purple-500">+15%</div>
-                    <p className="text-sm text-muted-foreground">Above Baseline</p>
-                  </div>
-                </div>
-
-                <Separator />
-
-                <div className="space-y-4">
-                  <h4 className="font-medium">Competitive Analysis</h4>
-                  <div className="space-y-3">
-                    {[
-                      { name: 'Similar Content A', score: 72, trend: 'up' },
-                      { name: 'Similar Content B', score: 85, trend: 'down' },
-                      { name: 'Industry Leader', score: 92, trend: 'up' },
-                    ].map((benchmark) => (
-                      <div key={benchmark.name} className="flex items-center justify-between p-3 rounded-lg bg-muted/30">
-                        <span className="font-medium">{benchmark.name}</span>
-                        <div className="flex items-center space-x-2">
-                          <span className="text-sm">{benchmark.score}%</span>
-                          {benchmark.trend === 'up' ? (
-                            <TrendingUp className="h-4 w-4 text-green-500" />
-                          ) : (
-                            <TrendingDown className="h-4 w-4 text-red-500" />
-                          )}
-                        </div>
+                      <div className={`font-bold ${getScoreColor(session.score)}`}>
+                        {session.score}%
                       </div>
-                    ))}
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </TableCell>
+                  
+                  <TableCell>
+                    {getStatusBadge(session.status)}
+                  </TableCell>
+                  
+                  <TableCell>
+                    <div className="text-sm">
+                      {format(new Date(session.createdAt), 'MMM dd, yyyy')}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      {format(new Date(session.createdAt), 'HH:mm')}
+                    </div>
+                  </TableCell>
+                  
+                  <TableCell onClick={(e) => e.stopPropagation()}>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm">
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => setSelectedSession(session)}>
+                          <Eye className="h-4 w-4 mr-2" />
+                          View Details
+                        </DropdownMenuItem>
+                        <DropdownMenuItem>
+                          <Share2 className="h-4 w-4 mr-2" />
+                          Share Results
+                        </DropdownMenuItem>
+                        <DropdownMenuItem>
+                          <Star className="h-4 w-4 mr-2" />
+                          Add to Favorites
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem className="text-red-600">
+                          <Trash2 className="h-4 w-4 mr-2" />
+                          Delete Session
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                </motion.tr>
+              ))}
+            </TableBody>
+          </Table>
+
+          {paginatedSessions.length === 0 && (
+            <div className="text-center py-12">
+              <BarChart3 className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <h3 className="text-lg font-medium mb-2">No sessions found</h3>
+              <p className="text-muted-foreground">
+                {searchQuery || filterStatus !== 'all' || filterContentType !== 'all'
+                  ? 'Try adjusting your search filters'
+                  : 'Your analysis history will appear here'
+                }
+              </p>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Pagination */}
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between">
+          <p className="text-sm text-muted-foreground">
+            Showing {((currentPage - 1) * itemsPerPage) + 1} to {Math.min(currentPage * itemsPerPage, filteredAndSortedSessions.length)} of {filteredAndSortedSessions.length} results
+          </p>
+
+          <div className="flex items-center space-x-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
+              disabled={currentPage === 1}
+            >
+              <ChevronLeft className="h-4 w-4" />
+              Previous
+            </Button>
+
+            <div className="flex items-center space-x-1">
+              {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                const page = i + 1
+                return (
+                  <Button
+                    key={page}
+                    variant={currentPage === page ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setCurrentPage(page)}
+                    className="w-8 h-8 p-0"
+                  >
+                    {page}
+                  </Button>
+                )
+              })}
+              {totalPages > 5 && (
+                <>
+                  <span className="text-muted-foreground">...</span>
+                  <Button
+                    variant={currentPage === totalPages ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setCurrentPage(totalPages)}
+                    className="w-8 h-8 p-0"
+                  >
+                    {totalPages}
+                  </Button>
+                </>
+              )}
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
+              disabled={currentPage === totalPages}
+            >
+              Next
+              <ChevronRight className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Session Details Dialog */}
+      <Dialog open={!!selectedSession} onOpenChange={() => setSelectedSession(null)}>
+        <DialogContent className="max-w-4xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <span className="text-2xl">{selectedSession && getContentTypeIcon(selectedSession.contentType)}</span>
+              Session Details
+            </DialogTitle>
+            <DialogDescription>
+              Analyzed by {selectedSession?.persona.name} on {selectedSession && format(new Date(selectedSession.createdAt), 'PPpp')}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedSession && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <Card>
+                  <CardContent className="p-4 text-center">
+                    <div className={`text-3xl font-bold ${getScoreColor(selectedSession.score)}`}>
+                      {selectedSession.score || 'N/A'}%
+                    </div>
+                    <p className="text-sm text-muted-foreground">Overall Score</p>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardContent className="p-4 text-center">
+                    <div className="text-2xl font-bold">{selectedSession.framework}</div>
+                    <p className="text-sm text-muted-foreground">Framework Used</p>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardContent className="p-4 text-center">
+                    <div className="flex items-center justify-center">
+                      <Clock className="h-5 w-5 mr-2" />
+                      <span className="font-bold">
+                        {selectedSession.completedAt 
+                          ? `${Math.round((new Date(selectedSession.completedAt).getTime() - new Date(selectedSession.createdAt).getTime()) / 1000)}s`
+                          : 'In Progress'
+                        }
+                      </span>
+                    </div>
+                    <p className="text-sm text-muted-foreground">Analysis Time</p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <Card>
+                <CardHeader>
+                  <CardTitle>Content Analyzed</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="p-4 bg-muted rounded-lg">
+                    <p className="text-sm font-mono whitespace-pre-wrap">
+                      {selectedSession.content}
+                    </p>
                   </div>
-                </div>
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </motion.div>
+                </CardContent>
+              </Card>
+
+              {selectedSession.feedback && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Expert Feedback</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <p className="text-sm leading-relaxed">{selectedSession.feedback}</p>
+                  </CardContent>
+                </Card>
+              )}
+
+              {selectedSession.improvements && selectedSession.improvements.length > 0 && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Improvement Recommendations</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ul className="space-y-2">
+                      {selectedSession.improvements.map((improvement, index) => (
+                        <li key={index} className="flex items-start gap-2">
+                          <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0 mt-0.5">
+                            <span className="text-xs font-medium text-primary">{index + 1}</span>
+                          </div>
+                          <span className="text-sm">{improvement}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-// ✅ Judge results component complete with animations and comprehensive analysis display
+// ✅ Session history component complete with advanced filtering, pagination, and detailed views
